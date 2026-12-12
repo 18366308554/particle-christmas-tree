@@ -297,7 +297,7 @@
 <div class="modehint" id="modeHint"></div>
 
 <div class="status">
-  <div class="pill"><span class="dot" id="camDot"></span><span id="camText">摄像头未开启</span></div>
+  <div class="pill" title="点一下重新申请摄像头" style="cursor:pointer"><span class="dot" id="camDot"></span><span id="camText">摄像头未开启</span></div>
   <div class="pill"><span>手势</span><span id="gestureText">等待识别</span></div>
 </div>
 
@@ -2329,11 +2329,22 @@ function drawOverlay(lists){
   }
 }
 
+let handsStarted = false;
 async function startHands(){
+  if (handsStarted) return;          // 只启动一次，重复点不会叠加取流
+  handsStarted = true;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    camText.textContent = '环境不支持摄像头';
+    camDot.classList.add('off');
+    toast('这个环境（或被嵌入的页面）不允许调摄像头，用鼠标和按钮也能玩', 4200);
+    handsStarted = false;
+    return;
+  }
   if (typeof window.Hands === 'undefined'){
     toast('手势模型没加载出来，先用鼠标和按钮吧');
     camText.textContent = '手势模型未就绪';
     camDot.classList.add('off');
+    handsStarted = false;
     return;
   }
   try{
@@ -2372,17 +2383,30 @@ async function startHands(){
       if (!gotResult) toast('手势模型加载有点慢，可以先用按钮体验', 3200);
     }, 9000);
   }catch(err){
+    handsStarted = false;
+    const name = (err && err.name) || '';
+    const tip =
+      name === 'NotAllowedError' || name === 'SecurityError'
+        ? '摄像头被拦住了：点地址栏的锁形图标，把「摄像头」改成允许再点这里'
+        : name === 'NotFoundError' || name === 'OverconstrainedError'
+        ? '没找到可用的摄像头设备，用鼠标和按钮也能玩'
+        : name === 'NotReadableError'
+        ? '摄像头被别的程序占用了（会议/直播软件），关掉再试'
+        : '没拿到摄像头权限，用鼠标或按钮一样能玩';
     camText.textContent = '摄像头未授权';
     camDot.classList.add('off');
-    toast('没拿到摄像头权限，用鼠标或按钮一样能玩');
+    toast(tip, 5200);
   }
 }
 
 const gate = document.getElementById('gate');
-document.getElementById('btnSkip').onclick = () => {
-  gate.classList.add('hide');
-  startHands();
-};
+/* 选模式卡 = 同时申请摄像头；「先不开摄像头」不取流；点右上角状态条可重试 */
+document.getElementById('btnSkip').onclick = () => gate.classList.add('hide');
+Array.prototype.forEach.call(document.querySelectorAll('.mcard'), (card) => {
+  card.addEventListener('click', () => { setMode(card.dataset.mode); startHands(); });
+});
+const camPill = document.querySelector('.pill');
+if (camPill) camPill.onclick = () => startHands();
 if (window.__wantCam){ gate.classList.add('hide'); startHands(); }
 
 window.__treeDebug = { state, setMode, modeFX, fwScene, snowScene, petalScene, setShape, setScatter, updateGesture, analyzeHand, applyPalette, cyclePalette, frames, showFocus, hideFocus, enterPhotoMode, exitPhotoMode, photoStep, isPhotoMode: () => photoMode, photoScale: () => photoScale, camera, world, THREE };
