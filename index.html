@@ -261,6 +261,39 @@
     transition:.25s;
   }
   .modebar button:hover{ color:#fff; border-color:rgba(200,225,255,.6); }
+  .textdock{
+    position:fixed; left:50%; bottom:76px; transform:translateX(-50%) translateY(8px);
+    z-index:9; display:flex; align-items:center; gap:8px;
+    padding:7px 10px 7px 13px; border-radius:999px;
+    background:rgba(20,16,36,.62); border:1px solid rgba(180,200,255,.18);
+    backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
+    box-shadow:0 10px 30px rgba(0,0,0,.35);
+    font-size:11.5px; letter-spacing:.1em; color:rgba(214,232,255,.62);
+    opacity:0; pointer-events:none; transition:opacity .35s, transform .35s;
+  }
+  .textdock.show{ opacity:1; pointer-events:auto; transform:translateX(-50%) translateY(0); }
+  .textdock .tdl{ color:rgba(255,190,215,.9); }
+  .textdock input{
+    width:104px; padding:5px 9px; border-radius:999px; border:1px solid rgba(190,210,255,.22);
+    background:rgba(255,255,255,.06); color:#fff; font-size:13px; letter-spacing:.14em;
+    text-align:center; outline:none; font-family:var(--sans);
+  }
+  .textdock input:focus{ border-color:rgba(255,170,205,.6); background:rgba(255,255,255,.1); }
+  .textdock button{
+    padding:5px 12px; border-radius:999px; cursor:pointer; font-size:11.5px; letter-spacing:.12em;
+    color:#1a1020; border:0; background:linear-gradient(120deg,#ffc2d8,#ffd9a8); font-family:var(--sans);
+    font-weight:600;
+  }
+  .textdock button:hover{ filter:brightness(1.06); }
+  .textdock .tdh{ color:rgba(200,220,255,.45); }
+  @media (max-width:760px){
+    .textdock{ bottom:64px; gap:6px; padding:6px 9px; font-size:10.5px; white-space:nowrap; }
+    .textdock .tdl{ display:none; }
+    .textdock button{ padding:5px 10px; white-space:nowrap; }
+    .textdock input{ width:80px; font-size:12px; }
+    .textdock .tdh{ display:none; }
+  }
+
   .modehint{
     position:fixed; left:50%; bottom:26px; transform:translateX(-50%); z-index:9;
     font-size:11px; letter-spacing:.12em; color:rgba(214,232,255,.5); text-align:center;
@@ -287,6 +320,7 @@
     background:rgba(8,14,26,.86); border:1px solid rgba(159,216,255,.24); opacity:0; transition:.35s; pointer-events:none;
   }
   .toast.show{ opacity:1; transform:translateX(-50%); }
+  body[data-mode="firework"] .toast{ bottom:126px; }
 
   @media (max-width:760px){
     .intro{ top:14px; max-width:64vw; }
@@ -317,6 +351,13 @@
 
 <div class="modebar" id="modebar">
   <button id="btnMode">≡ 切换场景</button>
+</div>
+
+<div class="textdock" id="textDock">
+  <span class="tdl">文字烟花</span>
+  <input id="txtFire" maxlength="8" value="李宜玟" spellcheck="false" />
+  <button id="btnTxtFire">放一朵</button>
+  <span class="tdh">双手比心 💗</span>
 </div>
 
 <div class="modehint" id="modeHint"></div>
@@ -1206,11 +1247,12 @@ const petalScene = (() => {
 
 /* ---------- 🎆 烟花 ---------- */
 const fwScene = (() => {
-  const MAX = 12000;
+  const MAX = 24000;
   const pos = new Float32Array(MAX * 3), col = new Float32Array(MAX * 3);
   const alp = new Float32Array(MAX), siz = new Float32Array(MAX);
   const vel = new Float32Array(MAX * 3), life = new Float32Array(MAX), tot = new Float32Array(MAX);
   const grv = new Float32Array(MAX), drg = new Float32Array(MAX), twk = new Float32Array(MAX);
+  const hold = new Float32Array(MAX);      // 1 = 文字烟花，先用满亮度亮着再淡
   let cursor = 0;
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -1307,7 +1349,7 @@ const fwScene = (() => {
     }
   }
 
-  function spawn(x, y, z, vx, vy, vz, color, size, lifeS, gravity, drag){
+  function spawn(x, y, z, vx, vy, vz, color, size, lifeS, gravity, drag, keep){
     const i = cursor; cursor = (cursor + 1) % MAX;
     pos[i*3] = x; pos[i*3+1] = y; pos[i*3+2] = z;
     vel[i*3] = vx; vel[i*3+1] = vy; vel[i*3+2] = vz;
@@ -1316,6 +1358,7 @@ const fwScene = (() => {
     grv[i] = gravity === undefined ? 3.2 : gravity;
     drg[i] = drag === undefined ? .82 : drag;
     twk[i] = Math.random() * 6.283;
+    hold[i] = keep ? 1 : 0;
     tmpC.set(color);
     tmpC.offsetHSL(0, .1, .03);
     col[i*3] = tmpC.r; col[i*3+1] = tmpC.g; col[i*3+2] = tmpC.b;
@@ -1452,6 +1495,78 @@ const fwScene = (() => {
     }
   }
 
+  /* ---------- 文字烟花 ---------- */
+  const textCache = new Map();
+  function sampleText(str){
+    const key = str;
+    if (textCache.has(key)) return textCache.get(key);
+    const cv = document.createElement('canvas');
+    const c0 = cv.getContext('2d');
+    let fs = 240;
+    const FONT = (px) => '700 ' + px + 'px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif';
+    c0.font = FONT(fs);
+    let w = c0.measureText(str).width;
+    if (w > 1350){ fs = Math.max(60, fs * 1350 / w); }
+    c0.font = FONT(fs);
+    w = c0.measureText(str).width;
+    const pad = 34, W = Math.ceil(w) + pad * 2, H = Math.ceil(fs * 1.7);
+    cv.width = W; cv.height = H;
+    const c = cv.getContext('2d');
+    c.font = FONT(fs);
+    c.fillStyle = '#fff';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText(str, W / 2, H / 2);
+    const data = c.getImageData(0, 0, W, H).data;
+    const raw = [];
+    const step = 1;
+    for (let y = 0; y < H; y += step){
+      for (let x = 0; x < W; x += step){
+        if (data[(y * W + x) * 4 + 3] > 120) raw.push([x, y]);
+      }
+    }
+    // 采样点太多就随机抽，控制在 1500 内
+    const LIMIT = Math.min(9000, 1500 * Math.max(1, str.length));
+    const picked = [];
+    if (raw.length <= LIMIT) picked.push(...raw);
+    else {
+      const sh = raw.slice();
+      for (let i = sh.length - 1; i > 0; i--){ const j = (Math.random() * (i + 1)) | 0; const t = sh[i]; sh[i] = sh[j]; sh[j] = t; }
+      picked.push(...sh.slice(0, LIMIT));
+    }
+    // 等比归一化：x ∈ [-.5,.5]，y 按宽高比缩放，字不会被拉扁
+    const cx = W / 2, cy = H / 2;
+    const pts = picked.map(([x, y]) => [(x - cx) / W, (cy - y) / W]);
+    textCache.set(key, pts);
+    return pts;
+  }
+
+  const TEXT_COLORS = ['#ff7fae', '#ffd479', '#ffffff', '#8fe6ff', '#c79bff'];
+
+  function textPop(str, y){
+    const pts = sampleText(str);
+    const Y = y === undefined ? 7 : y;
+    pop(0, Y, 0, '#ffd9a8', 5, false);
+    // 按当前镜头可见宽度定字号：竖屏手机也不会被裁掉
+    const vw = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * Math.abs(camera.position.z) * camera.aspect;
+    const TW = Math.min(vw * .84, Math.max(14, (str.length || 1) * 10.5));
+    for (const [nx, ny] of pts){
+      const tx = nx * TW, ty = Y + ny * TW * 1.06;
+      // 以暖白为主，少量金/粉点缀，笔画才清楚
+      const r = Math.random();
+      const ci = r < .72 ? '#fff3d8' : r < .88 ? '#ffd68f' : '#ffb8d0';
+      spawn(tx + rand(-.03, .03), ty + rand(-.03, .03), rand(-.2, .2),
+            rand(-.12, .12), rand(-.12, .12), 0,
+            ci, rand(.42, .72), rand(2.4, 2.9), 0, .9, true);
+    }
+    // 少量白色亮点点缀
+    for (let i = 0; i < 40; i++){
+      const a = Math.random() * Math.PI * 2, r = rand(4, 18);
+      spawn(Math.cos(a) * r, Y + Math.sin(a) * r * .5, rand(-2, 2),
+            rand(-.4, .4), rand(-.4, .4), 0, '#fff4d8', rand(.8, 1.5), rand(1.2, 1.8), .4, .9);
+    }
+  }
+
   function launch(x, z, type){
     const scheme = SCHEMES[(Math.random() * SCHEMES.length) | 0];
     rockets.push({
@@ -1522,14 +1637,16 @@ const fwScene = (() => {
       pos[i*3+2] += vel[i*3+2] * dt;
       const p = Math.max(life[i], 0) / tot[i];
       const tw = .78 + .22 * Math.sin((tot[i] - life[i]) * 22 + twk[i] * 6);
-      alp[i] = Math.pow(p, .88) * tw;
+      alp[i] = hold[i] > 0
+        ? (p > .38 ? 1 : p / .38) * 1.05 * tw
+        : Math.pow(p, .88) * tw;
     }
     g.attributes.position.needsUpdate = true;
     g.attributes.aColor.needsUpdate = true;
     g.attributes.aAlpha.needsUpdate = true;
     g.attributes.aSize.needsUpdate = true;
   }
-  return { pts, mat, update, launch, explode, rockets, auto: true, type: 0, next: 0 };
+  return { pts, mat, update, launch, explode, textPop, rockets, auto: true, type: 0, next: 0 };
 })();
 
 /* ---------- 模式切换 ---------- */
@@ -1554,6 +1671,9 @@ function setMode(m){
   document.querySelector('.panel').style.display = m === 'tree' ? '' : 'none';
   document.querySelector('.dock').style.display = m === 'tree' ? '' : 'none';
 
+  const td = document.getElementById('textDock');
+  if (td) td.classList.toggle('show', m === 'firework');
+
   const hint = document.getElementById('modeHint');
   hint.classList.toggle('show', m !== 'tree');
   hint.innerHTML = m === 'snow'
@@ -1561,7 +1681,7 @@ function setMode(m){
     : m === 'petal'
     ? '张手 加速 · 移动 改风向 · 1/2/3/4 换花色 · 拇指 丁香 · 握拳 停'
     : m === 'firework'
-    ? '张手 放一朵 · 移动 换位置 · 1/2/3/4 换型 · 握拳 停'
+    ? '张手 放一朵 · 1/2/3/4 换型 · 双手比心 💗 放文字烟花 · 握拳 停'
     : '';
 
   if (m === 'firework'){ fwScene.auto = true; fwScene.next = performance.now() + 600; }
@@ -2393,11 +2513,33 @@ function stableDigit(h, slot){
 
 /* ---------- 非圣诞树模式的手势 ---------- */
 let fxNum = 0, fxNumStreak = 0, fxLastNumAt = 0, fwHold = 0, fwFireAt = 0;
+let heartStreak = 0, lastTextAt = 0;
+
+/* 双手比心：每只手只伸拇指和食指，两掌靠得比较近 */
+function isHeartHalf(h){
+  return h.thumbExt && h.ext[0] && !h.ext[1] && !h.ext[2] && !h.ext[3];
+}
+function fireTextFirework(){
+  const el = document.getElementById('txtFire');
+  const str = ((el && el.value) || '').trim() || '李宜玟';
+  fwScene.textPop(str, 7);
+  toast('文字烟花 · ' + str, 2200);
+  gestureText.textContent = '💗 文字烟花 · ' + str;
+}
 function updateModeGesture(H, n, now, lists, openAvg){
   const base = MODE_DEFS[modeFX.mode];
 
   if (n === 2){
     const d = Math.hypot(H[0].palmX - H[1].palmX, H[0].palmY - H[1].palmY);
+    if (modeFX.mode === 'firework'){
+      const heart = isHeartHalf(H[0]) && isHeartHalf(H[1]) && d < .5;
+      heartStreak = heart ? heartStreak + 1 : 0;
+      if (heartStreak >= 3 && now - lastTextAt > 2400){
+        heartStreak = 0; lastTextAt = now;
+        fireTextFirework();
+        return lists;
+      }
+    }
     state.zoomTarget = clamp(THREE.MathUtils.mapLinear(clamp(d, .14, .78), .14, .78, base.zoom + 18, base.zoom - 14), 12, 96);
     const avgX = 1 - (H[0].palmX + H[1].palmX) / 2;
     state.rotTarget = clamp((avgX - .5) * 2.4, -1.2, 1.2);
@@ -2488,7 +2630,7 @@ function updateGesture(res){
     prevPalmX = null; swipeX = null;
     handFilters[0].length = 0; handFilters[1].length = 0;
     resetExtState(); numVotes[0].length = 0; numVotes[1].length = 0;
-    lastDigit[0] = lastDigit[1] = 0; fxNum = 0; numFired = 0;
+    lastDigit[0] = lastDigit[1] = 0; fxNum = 0; numFired = 0; heartStreak = 0;
     numStreak = thumbStreak = fistStreak = palmStreak = 0;
     gestureName = 'none';
     gestureText.textContent = '未检测到手';
@@ -2698,6 +2840,19 @@ async function startHands(){
 const gate = document.getElementById('gate');
 /* 选模式卡 = 同时申请摄像头；「先不开摄像头」不取流；点右上角状态条可重试 */
 document.getElementById('btnSkip').onclick = () => gate.classList.add('hide');
+
+/* 文字烟花输入条 */
+(function(){
+  const inp = document.getElementById('txtFire');
+  const btn = document.getElementById('btnTxtFire');
+  if (!inp || !btn) return;
+  btn.addEventListener('click', () => { fireTextFirework(); inp.blur(); });
+  inp.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter'){ fireTextFirework(); inp.blur(); }
+  });
+  inp.addEventListener('keyup', (e) => e.stopPropagation());
+})();
 Array.prototype.forEach.call(document.querySelectorAll('.mcard'), (card) => {
   card.addEventListener('click', () => { setMode(card.dataset.mode); startHands(); });
 });
