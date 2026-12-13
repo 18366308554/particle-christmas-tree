@@ -309,6 +309,22 @@
   }
   #snowDock button.ghost:hover{ background:rgba(255,255,255,.14); }
 
+  .booterr{
+    position:fixed; inset:0; z-index:60; display:none; align-items:center; justify-content:center;
+    background:rgba(3,6,14,.78); backdrop-filter:blur(6px);
+  }
+  .booterr.show{ display:flex; }
+  .booterr .be-card{
+    max-width:340px; padding:22px 24px; border-radius:18px; text-align:center;
+    background:rgba(18,24,40,.9); border:1px solid rgba(160,195,245,.2); color:#e6f0ff;
+  }
+  .booterr h3{ font-size:15px; letter-spacing:.08em; margin:0 0 10px; font-weight:600; }
+  .booterr p{ font-size:12px; line-height:1.9; color:rgba(200,220,250,.7); margin:0 0 16px; }
+  .booterr button{
+    padding:8px 18px; border-radius:999px; border:0; cursor:pointer;
+    background:linear-gradient(120deg,#c2e2ff,#eaf6ff); color:#0e1a2a; font-size:12px; letter-spacing:.1em;
+  }
+
   .modehint{
     position:fixed; left:50%; bottom:26px; transform:translateX(-50%); z-index:9;
     font-size:11px; letter-spacing:.12em; color:rgba(214,232,255,.5); text-align:center;
@@ -455,6 +471,14 @@
   <div class="whint" id="wallHint">左右挥手滑动 · 握拳收起</div>
 </div>
 
+<div class="booterr" id="bootErr">
+  <div class="be-card">
+    <h3>3D 引擎没加载出来</h3>
+    <p>页面需要联网加载 Three.js（jsDelivr）和手势模型。检查一下网络，或者换个网络再试。</p>
+    <button onclick="location.reload()">重新加载</button>
+  </div>
+</div>
+
 <div class="gate" id="gate">
   <div class="kicker" style="font-size:11px;letter-spacing:.3em;color:rgba(160,200,240,.5)">A TREE OF MEMORIES</div>
   <h2>今晚，想控制哪一场？</h2>
@@ -501,6 +525,13 @@ Array.prototype.forEach.call(document.querySelectorAll('.mcard'), function(card)
   document.getElementById('btnMode').addEventListener('click', function(){
     gate.classList.remove('hide');
   });
+  /* 12 秒还没跑起来，多半是 CDN 没加载成功 */
+  setTimeout(function(){
+    if (!window.__treeReady){
+      var be = document.getElementById('bootErr');
+      if (be) be.classList.add('show');
+    }
+  }, 12000);
 })();
 </script>
 
@@ -3287,9 +3318,10 @@ async function startHands(){
   }catch(err){
     handsStarted = false;
     const name = (err && err.name) || '';
+    const fileHint = location.protocol === 'file:' ? '（双击本地 HTML 打开时浏览器基本都会拦摄像头，用线上链接或本地起服务才行）' : '';
     const tip =
       name === 'NotAllowedError' || name === 'SecurityError'
-        ? '摄像头被拦住了：点地址栏的锁形图标，把「摄像头」改成允许再点这里'
+        ? '摄像头被拦住了：点地址栏的锁形图标，把「摄像头」改成允许再点这里' + fileHint
         : name === 'NotFoundError' || name === 'OverconstrainedError'
         ? '没找到可用的摄像头设备，用鼠标和按钮也能玩'
         : name === 'NotReadableError'
@@ -3347,6 +3379,7 @@ const camPill = document.querySelector('.pill');
 if (camPill) camPill.onclick = () => startHands();
 if (window.__wantCam){ gate.classList.add('hide'); startHands(); }
 
+window.__treeReady = true;
 window.__treeDebug = { state, setMode, modeFX, fwScene, snowScene, petalScene, snowGround, setShape, setScatter, updateGesture, analyzeHand, applyPalette, cyclePalette, frames, showFocus, hideFocus, enterPhotoMode, exitPhotoMode, photoStep, isPhotoMode: () => photoMode, photoScale: () => photoScale, camera, world, THREE };
 </script>
 </body>
