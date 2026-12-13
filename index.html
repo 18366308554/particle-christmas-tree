@@ -40,6 +40,11 @@
       radial-gradient(120% 100% at 50% 118%, rgba(255,160,210,.12), rgba(0,0,0,0) 64%),
       radial-gradient(96% 96% at 50% 52%, rgba(0,0,0,0) 40%, rgba(6,2,12,.78) 100%);
   }
+  body[data-mode="snow"] .veil{
+    background:
+      radial-gradient(120% 62% at 50% 96%, rgba(210,232,255,.14), transparent 66%),
+      radial-gradient(80% 40% at 50% 4%, rgba(120,160,215,.10), transparent 70%);
+  }
   body[data-mode="firework"] .veil{
     background:
       radial-gradient(60% 50% at 50% 62%, rgba(90,120,220,.14), rgba(0,0,0,0) 74%),
@@ -294,6 +299,16 @@
     .textdock .tdh{ display:none; }
   }
 
+  #snowDock{ background:rgba(14,22,38,.66); border-color:rgba(180,215,255,.22); }
+  #snowDock .tdl{ color:rgba(190,228,255,.92); }
+  #snowDock input:focus{ border-color:rgba(150,205,255,.65); }
+  #snowDock button{ background:linear-gradient(120deg,#c2e2ff,#eaf6ff); color:#0e1a2a; }
+  #snowDock button.ghost{
+    background:rgba(255,255,255,.07); color:rgba(214,236,255,.8);
+    border:1px solid rgba(180,215,255,.24); font-weight:500;
+  }
+  #snowDock button.ghost:hover{ background:rgba(255,255,255,.14); }
+
   .modehint{
     position:fixed; left:50%; bottom:26px; transform:translateX(-50%); z-index:9;
     font-size:11px; letter-spacing:.12em; color:rgba(214,232,255,.5); text-align:center;
@@ -321,6 +336,7 @@
   }
   .toast.show{ opacity:1; transform:translateX(-50%); }
   body[data-mode="firework"] .toast{ bottom:126px; }
+  body[data-mode="snow"] .toast{ bottom:126px; }
 
   @media (max-width:760px){
     .intro{ top:14px; max-width:64vw; }
@@ -358,6 +374,15 @@
   <input id="txtFire" maxlength="8" value="李宜玟" spellcheck="false" />
   <button id="btnTxtFire">放一朵</button>
   <span class="tdh">双手比心 💗</span>
+</div>
+
+<div class="textdock" id="snowDock">
+  <span class="tdl">雪地写字</span>
+  <input id="txtSnow" maxlength="8" value="李宜玟" spellcheck="false" />
+  <button id="btnSnowWrite">写上去</button>
+  <button id="btnSnowClear" class="ghost">清空</button>
+  <button id="btnSnowSound" class="ghost" title="开关沙沙声">🔊</button>
+  <span class="tdh">☝️ 食指手写</span>
 </div>
 
 <div class="modehint" id="modeHint"></div>
@@ -443,7 +468,7 @@
     <button class="mcard" data-mode="snow">
       <div class="ico">❄️</div>
       <h3>控雪</h3>
-      <p>风雪扑面：手掌张开越大风雪越急，左右挥手改风向，握拳雪停</p>
+      <p>风雪扑面：张手风雪更急、挥手改风向；☝️ 伸出食指还能在雪地上一笔一画写字</p>
     </button>
     <button class="mcard" data-mode="petal">
       <div class="ico">🌸</div>
@@ -470,7 +495,7 @@
     document.getElementById('modebar').classList.add('show');
   }
   document.getElementById('btnSkip').addEventListener('click', function(){ enter('tree', false); });
-  Array.prototype.forEach.call(document.querySelectorAll('.mcard'), function(card){
+Array.prototype.forEach.call(document.querySelectorAll('.mcard'), function(card){
     card.addEventListener('click', function(){ enter(card.dataset.mode, true); });
   });
   document.getElementById('btnMode').addEventListener('click', function(){
@@ -1649,6 +1674,430 @@ const fwScene = (() => {
   return { pts, mat, update, launch, explode, textPop, rockets, auto: true, type: 0, next: 0 };
 })();
 
+/* ---------- ❄️ 雪地写字 ---------- */
+const snowGround = (() => {
+  const CW = 1024, CH = 640;      // 雪面画布
+  const WW = 70, WH = 40;         // 世界尺寸（宽 高）
+  const cv = document.createElement('canvas');       // 合成后交给材质的画布
+  cv.width = CW; cv.height = CH;
+  const gctx = cv.getContext('2d');
+  const baseCv = document.createElement('canvas');   // 雪面底纹
+  baseCv.width = CW; baseCv.height = CH;
+  const bctx = baseCv.getContext('2d');
+  const inkCv = document.createElement('canvas');    // 墨迹层：全不透明，最后统一半透明叠上去
+  inkCv.width = CW; inkCv.height = CH;
+  const ctx = inkCv.getContext('2d');
+  const sCv = document.createElement('canvas');      // 正在写的这一笔（整笔重绘，避免笔段接口出现毛刺）
+  sCv.width = CW; sCv.height = CH;
+  const sctx = sCv.getContext('2d');
+
+  /* ---- 真实雪面：渐变 + 起伏阴影 + 风纹 + 颗粒 + 结晶闪点 ---- */
+  function paintBase(){
+    const ctx = bctx;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.clearRect(0, 0, CW, CH);
+    const g = ctx.createLinearGradient(0, 0, 0, CH);
+    g.addColorStop(0, '#c6daee');
+    g.addColorStop(.3, '#dfecfa');
+    g.addColorStop(.66, '#f1f8ff');
+    g.addColorStop(1, '#fdfeff');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, CW, CH);
+
+    for (let i = 0; i < 30; i++){
+      const x = Math.random() * CW, y = Math.random() * CH, r = rand(90, 300);
+      const rg = ctx.createRadialGradient(x, y, 0, x, y, r);
+      rg.addColorStop(0, Math.random() < .58 ? 'rgba(116,150,192,.10)' : 'rgba(255,255,255,.20)');
+      rg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = rg;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill();
+    }
+
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 90; i++){
+      const y0 = Math.random() * CH, amp = rand(2, 10), wv = rand(.004, .013), ph = Math.random() * 6.283;
+      ctx.beginPath();
+      for (let x = 0; x <= CW; x += 8){
+        const y = y0 + Math.sin(x * wv + ph) * amp;
+        if (x) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+      }
+      ctx.strokeStyle = Math.random() < .5 ? 'rgba(255,255,255,.15)' : 'rgba(128,160,198,.07)';
+      ctx.stroke();
+    }
+
+    for (let i = 0; i < 30000; i++){
+      const x = Math.random() * CW, y = Math.random() * CH, a = Math.random() * .085 + .012;
+      ctx.fillStyle = Math.random() < .62 ? `rgba(255,255,255,${a})` : `rgba(120,152,190,${a * .85})`;
+      ctx.fillRect(x, y, 1, 1);
+    }
+
+    for (let i = 0; i < 420; i++){
+      const x = Math.random() * CW, y = Math.random() * CH, r = rand(1.2, 3.2);
+      const rg = ctx.createRadialGradient(x, y, 0, x, y, r);
+      rg.addColorStop(0, 'rgba(255,255,255,.9)');
+      rg.addColorStop(.34, 'rgba(212,234,255,.34)');
+      rg.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = rg;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill();
+    }
+
+    ctx.globalCompositeOperation = 'destination-in';
+    const mv = ctx.createLinearGradient(0, 0, 0, CH);
+    mv.addColorStop(0, 'rgba(0,0,0,0)');
+    mv.addColorStop(.11, 'rgba(0,0,0,.5)');
+    mv.addColorStop(.27, 'rgba(0,0,0,1)');
+    mv.addColorStop(.95, 'rgba(0,0,0,1)');
+    mv.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = mv; ctx.fillRect(0, 0, CW, CH);
+    const mh = ctx.createLinearGradient(0, 0, CW, 0);
+    mh.addColorStop(0, 'rgba(0,0,0,0)');
+    mh.addColorStop(.13, 'rgba(0,0,0,1)');
+    mh.addColorStop(.87, 'rgba(0,0,0,1)');
+    mh.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = mh; ctx.fillRect(0, 0, CW, CH);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  paintBase();
+
+  function composite(){
+    gctx.setTransform(1, 0, 0, 1, 0, 0);
+    gctx.globalCompositeOperation = 'source-over';
+    gctx.globalAlpha = 1; gctx.filter = 'none';
+    gctx.clearRect(0, 0, CW, CH);
+    gctx.drawImage(baseCv, 0, 0);
+    // 墨迹投影：让字"陷"进雪里
+    gctx.globalAlpha = .24; gctx.filter = 'blur(5px)';
+    gctx.drawImage(inkCv, 1.5, 4);
+    gctx.drawImage(sCv, 1.5, 4);
+    gctx.filter = 'none';
+    gctx.globalAlpha = .8;
+    gctx.drawImage(inkCv, 0, 0);
+    gctx.drawImage(sCv, 0, 0);
+    gctx.globalAlpha = 1;
+    gctx.globalCompositeOperation = 'destination-in';
+    gctx.drawImage(baseCv, 0, 0);
+    gctx.globalCompositeOperation = 'source-over';
+  }
+  composite();
+
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+
+  const plane = new THREE.Mesh(
+    new THREE.PlaneGeometry(WW, WH),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: .97 })
+  );
+  plane.position.set(0, -8.2, -2);
+  plane.rotation.x = -1.2;
+  plane.visible = false;
+  plane.updateMatrixWorld(true);
+  scene.add(plane);
+
+  /* ---- 笔尖光点 ---- */
+  const tip = new THREE.Mesh(
+    new THREE.CircleGeometry(.36, 20),
+    new THREE.MeshBasicMaterial({ color: '#dff1ff', transparent: true, opacity: .55, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  tip.visible = false;
+  scene.add(tip);
+
+  /* ---- 雪粉（写字时溅起） ---- */
+  const DN = 340;
+  const dpos = new Float32Array(DN * 3), dcol = new Float32Array(DN * 3);
+  const dvel = new Float32Array(DN * 3), dlife = new Float32Array(DN);
+  for (let i = 0; i < DN; i++) dpos[i * 3 + 1] = -999;
+  const dgeo = new THREE.BufferGeometry();
+  dgeo.setAttribute('position', new THREE.BufferAttribute(dpos, 3));
+  dgeo.setAttribute('color', new THREE.BufferAttribute(dcol, 3));
+  const dmat = new THREE.PointsMaterial({
+    size: .5, map: dotTex, transparent: true, depthWrite: false,
+    blending: THREE.AdditiveBlending, vertexColors: true
+  });
+  const dust = new THREE.Points(dgeo, dmat);
+  dust.frustumCulled = false; dust.visible = false;
+  scene.add(dust);
+  let dHead = 0;
+
+  function puff(x, y, z, n, power){
+    for (let k = 0; k < n; k++){
+      const i = dHead = (dHead + 1) % DN;
+      dpos[i*3]   = x + rand(-.28, .28);
+      dpos[i*3+1] = y + rand(-.12, .12);
+      dpos[i*3+2] = z + rand(-.28, .28);
+      dvel[i*3]   = rand(-.5, .5) * power;
+      dvel[i*3+1] = rand(.15, .95) * power;
+      dvel[i*3+2] = rand(-.5, .5) * power;
+      dlife[i]    = rand(.35, .95);
+      dcol[i*3] = .82; dcol[i*3+1] = .9; dcol[i*3+2] = 1;
+    }
+    dust.visible = true;
+  }
+
+  /* ---- 沙沙声（WebAudio 合成） ---- */
+  let ac = null, noiseBuf = null, soundOn = true, lastSoundAt = 0;
+  function audio(){
+    if (ac) return ac;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    ac = new AC();
+    const sr = ac.sampleRate, len = Math.floor(sr * 1.0);
+    noiseBuf = ac.createBuffer(1, len, sr);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    return ac;
+  }
+  function crunch(vol, freq){
+    if (!soundOn) return;
+    const a = audio(); if (!a) return;
+    if (a.state === 'suspended') a.resume();
+    const now = a.currentTime;
+    const src = a.createBufferSource(); src.buffer = noiseBuf;
+    const bp = a.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = freq || 2400; bp.Q.value = .8;
+    const hp = a.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 900;
+    const g = a.createGain();
+    const dur = rand(.05, .1);
+    g.gain.setValueAtTime(0, now);
+    g.gain.linearRampToValueAtTime(clamp(vol, .008, .2), now + .008);
+    g.gain.exponentialRampToValueAtTime(.0001, now + dur);
+    src.connect(bp); bp.connect(hp); hp.connect(g); g.connect(a.destination);
+    src.start(now, Math.random() * .5, dur + .03);
+    src.stop(now + dur + .05);
+  }
+
+  /* ---- 画一笔 ---- */
+  let strokePts = [];
+  function drawStroke(){
+    sctx.setTransform(1, 0, 0, 1, 0, 0);
+    sctx.clearRect(0, 0, CW, CH);
+    if (!strokePts.length) return;
+    const pass = (color, w, oy) => {
+      sctx.strokeStyle = color; sctx.lineWidth = w;
+      sctx.lineCap = 'round'; sctx.lineJoin = 'round';
+      sctx.beginPath();
+      sctx.moveTo(strokePts[0].x, strokePts[0].y + (oy || 0));
+      for (let i = 1; i < strokePts.length; i++) sctx.lineTo(strokePts[i].x, strokePts[i].y + (oy || 0));
+      if (strokePts.length === 1) sctx.lineTo(strokePts[0].x + .6, strokePts[0].y + .6 + (oy || 0));
+      sctx.stroke();
+    };
+    pass('rgba(206,228,246,.95)', 14.5, -2.2);   // 上缘被挤起的雪脊（受光）
+    pass('#6a8ab4', 11.2, 0);                    // 主笔道
+    pass('#4f6f9c', 5.0, 0);                     // 笔心
+  }
+
+  function bakeStroke(){
+    if (!strokePts.length){ sctx.clearRect(0, 0, CW, CH); return; }
+    let minX = 1e5, minY = 1e5, maxX = -1e5, maxY = -1e5;
+    for (const p of strokePts){
+      if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+    }
+    // 边缘被雪粒啃掉的碎口
+    sctx.globalCompositeOperation = 'destination-out';
+    const span = Math.max(1, (maxX - minX) * (maxY - minY));
+    const dots = Math.min(900, Math.max(30, span / 420));
+    for (let i = 0; i < dots; i++){
+      const px = rand(minX - 8, maxX + 8), py = rand(minY - 8, maxY + 8);
+      sctx.globalAlpha = rand(.12, .5);
+      sctx.beginPath(); sctx.arc(px, py, rand(.5, 2.2), 0, 6.283); sctx.fill();
+    }
+    sctx.globalAlpha = 1;
+    sctx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(sCv, 0, 0);
+    sctx.clearRect(0, 0, CW, CH);
+    strokePts = [];
+    dirty = true;
+  }
+
+  /* ---- 手指 → 雪面坐标 ---- */
+  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), tmpV = new THREE.Vector3();
+  const tmpW = new THREE.Vector3();
+  function toCanvas(nx, ny){
+    ndc.set(nx, ny);
+    ray.setFromCamera(ndc, camera);
+    const hit = ray.intersectObject(plane, false)[0];
+    if (!hit) return null;
+    tmpV.copy(hit.point);
+    tmpW.copy(hit.point);
+    plane.worldToLocal(tmpV);
+    const u = tmpV.x / WW + .5, v = .5 - tmpV.y / WH;
+    if (u < -.03 || u > 1.03 || v < -.03 || v > 1.03) return null;
+    return { x: u * CW, y: v * CH, w: tmpW };
+  }
+
+  let lastPt = null, down = false, dirty = false, lastPuff = 0;
+
+  function penTo(p){
+    if (!p){
+      lastPt = null; down = false; tip.visible = false;
+      bakeStroke();
+      return;
+    }
+    tip.visible = plane.visible;
+    tip.position.copy(p.w);
+    tip.position.z += .05;
+    tip.lookAt(camera.position);
+    if (!lastPt){ lastPt = p; down = true; strokePts = [{ x: p.x, y: p.y }]; drawStroke(); return; }
+    const d = Math.hypot(p.x - lastPt.x, p.y - lastPt.y);
+    if (d < 2.2) return;
+    const steps = Math.min(10, Math.max(1, Math.ceil(d / 5)));
+    for (let i = 1; i <= steps; i++){
+      const t = i / steps;
+      strokePts.push({ x: lastPt.x + (p.x - lastPt.x) * t, y: lastPt.y + (p.y - lastPt.y) * t });
+    }
+    if (strokePts.length > 900) strokePts = strokePts.slice(-900);
+    drawStroke();
+    const now = performance.now();
+    if (now - lastPuff > 45){
+      lastPuff = now;
+      const w = p.w.clone(); w.x += rand(-.15,.15); w.y += rand(-.15,.15);
+      puff(w.x, w.y, w.z + .1, 3, .5);
+      crunch(clamp(.03 + d * .006, .03, .11), rand(1900, 3200));
+    }
+    lastPt = p; dirty = true;
+  }
+
+  /* ---- 输入文字 → 逐字"刻"进雪里 ---- */
+  let tAnim = null;
+  function canvasPointToWorld(cx, cy){
+    const v = new THREE.Vector3((cx / CW - .5) * WW, (.5 - cy / CH) * WH, 0);
+    plane.localToWorld(v);
+    return v;
+  }
+  function stampText(str){
+    str = (str || '').trim();
+    if (!str) str = '李宜玟';
+    str = str.slice(0, 8);
+    const L = document.createElement('canvas'); L.width = CW; L.height = CH;
+    const lc = L.getContext('2d');
+    // 按当前镜头里雪面的可见宽度定字宽，竖屏也不会被裁掉
+    // 按"屏幕上字实际占多宽"来定字号，横屏竖屏都不裁切、也不偏小
+    const targetPx = innerWidth * (innerWidth < 760 ? .74 : .47);
+    const pxAt = (cw, fs2) => {
+      const a = canvasPointToWorld(CW / 2 - cw / 2, CH * .44).project(camera);
+      const b = canvasPointToWorld(CW / 2 + cw / 2, CH * .44).project(camera);
+      return Math.abs(b.x - a.x) / 2 * innerWidth;
+    };
+    let fs = 140;
+    lc.font = `700 ${fs}px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif`;
+    for (let k = 0; k < 3; k++){
+      const w0 = lc.measureText(str).width || 1;
+      const pw = pxAt(w0, fs) || 1;
+      if (Math.abs(pw - targetPx) / targetPx < .06) break;
+      fs = clamp(fs * (targetPx / pw), 30, 210);
+      lc.font = `700 ${fs}px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif`;
+    }
+    fs = fs * 1;
+    lc.textAlign = 'center'; lc.textBaseline = 'middle';
+    const X = CW / 2, Y = CH * .44;
+    // 1 亮的雪脊：字被压下去，四周雪被挤起
+    lc.save();
+    lc.shadowColor = 'rgba(255,255,255,.85)'; lc.shadowBlur = 9; lc.shadowOffsetY = 3.5;
+    lc.fillStyle = 'rgba(236,246,255,.9)';
+    lc.fillText(str, X, Y);
+    lc.restore();
+    // 2 主笔道
+    lc.fillStyle = '#7494bb';
+    lc.fillText(str, X, Y);
+    // 3 笔心
+    lc.fillStyle = 'rgba(92,122,166,.55)';
+    lc.fillText(str, X, Y);
+    // 4 雪粒侵蚀 + 少量雪屑，做出"压进雪里"的毛边
+    lc.globalCompositeOperation = 'destination-out';
+    const tw0 = lc.measureText(str).width;
+    for (let i = 0; i < 4200; i++){
+      const gx = X - tw0 / 2 - 20 + Math.random() * (tw0 + 40);
+      const gy = Y - fs * .75 + Math.random() * fs * 1.5;
+      lc.globalAlpha = rand(.15, .6);
+      lc.beginPath(); lc.arc(gx, gy, rand(.5, 1.9), 0, 6.283); lc.fill();
+    }
+    lc.globalAlpha = 1;
+    lc.globalCompositeOperation = 'source-over';
+    for (let i = 0; i < 900; i++){
+      const gx = X - tw0 / 2 - 20 + Math.random() * (tw0 + 40);
+      const gy = Y - fs * .75 + Math.random() * fs * 1.5;
+      lc.fillStyle = `rgba(244,250,255,${rand(.2,.7)})`;
+      lc.beginPath(); lc.arc(gx, gy, rand(.4, 1.3), 0, 6.283); lc.fill();
+    }
+
+    const tw = lc.measureText(str).width;
+    const x0 = clamp(X - tw / 2 - 12, 0, CW), x1 = clamp(X + tw / 2 + 12, 0, CW);
+    tAnim = { L, x0, x1, x: x0, lastX: x0, t: 0, dur: clamp(tw / 200, 1.0, 4.2), y: Y };
+    tip.visible = false; lastPt = null; down = false;
+  }
+
+  function clear(){
+    ctx.clearRect(0, 0, CW, CH);
+    sctx.clearRect(0, 0, CW, CH);
+    strokePts = [];
+    paintBase();
+    tAnim = null; lastPt = null; down = false;
+    dirty = true;
+  }
+
+  function update(dt){
+    if (!plane.visible) return;
+    if (tAnim){
+      const a = tAnim;
+      a.t += dt;
+      const k = Math.min(1, a.t / a.dur);
+      const xn = a.x0 + (a.x1 - a.x0) * k;
+      if (xn > a.lastX + .6){
+        const sw = xn - a.lastX;
+        ctx.drawImage(a.L, a.lastX, 0, sw, CH, a.lastX, 0, sw, CH);
+        ctx.globalCompositeOperation = 'destination-out';
+        for (let i = 0; i < 18; i++){
+          ctx.globalAlpha = rand(.1, .4);
+          ctx.beginPath();
+          ctx.arc(a.lastX + Math.random() * sw, Math.random() * CH, rand(.5, 1.6), 0, 6.283);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = 'source-over';
+        const wp = canvasPointToWorld(xn, a.y + rand(-10, 10));
+        puff(wp.x, wp.y, wp.z + .1, 2, .55);
+        if (Math.random() < .5) crunch(.04, rand(2000, 3000));
+        a.lastX = xn; dirty = true;
+      }
+      if (k >= 1) tAnim = null;
+    }
+    if (dirty){ composite(); tex.needsUpdate = true; dirty = false; }
+
+    let alive = false;
+    for (let i = 0; i < DN; i++){
+      if (dlife[i] <= 0){
+        if (dpos[i*3+1] !== -999){ dpos[i*3+1] = -999; dcol[i*3] = dcol[i*3+1] = dcol[i*3+2] = 0; }
+        continue;
+      }
+      alive = true;
+      dlife[i] -= dt;
+      dpos[i*3]   += dvel[i*3] * dt;
+      dpos[i*3+1] += dvel[i*3+1] * dt;
+      dpos[i*3+2] += dvel[i*3+2] * dt;
+      dvel[i*3+1] -= dt * .9;
+      const f = clamp(dlife[i] / .95, 0, 1);
+      dcol[i*3] = .8 * f; dcol[i*3+1] = .88 * f; dcol[i*3+2] = f;
+    }
+    if (alive || dust.visible){
+      dgeo.attributes.position.needsUpdate = true;
+      dgeo.attributes.color.needsUpdate = true;
+    }
+    dust.visible = alive;
+  }
+
+  return {
+    plane, dust, tip, cv, ctx, toCanvas, penTo, stampText, clear, update,
+    show(v){
+      if (!v && strokePts.length) bakeStroke();
+      plane.visible = v;
+      if (!v){ dust.visible = false; tip.visible = false; lastPt = null; down = false; }
+    },
+    soundOn(v){ soundOn = v; if (v) audio(); },
+    get soundOnState(){ return soundOn; },
+    warmAudio(){ audio(); }
+  };
+})();
+
 /* ---------- 模式切换 ---------- */
 function setMode(m){
   modeFX.mode = m;
@@ -1660,6 +2109,7 @@ function setMode(m){
   petalScene.sparkle.visible = (m === 'petal');
   fwScene.pts.visible = (m === 'firework');
   frameGroup.visible = (m === 'tree');
+  snowGround.show(m === 'snow');
 
   const d = MODE_DEFS[m];
   const narrow = innerWidth < 760;
@@ -1673,11 +2123,13 @@ function setMode(m){
 
   const td = document.getElementById('textDock');
   if (td) td.classList.toggle('show', m === 'firework');
+  const sd = document.getElementById('snowDock');
+  if (sd) sd.classList.toggle('show', m === 'snow');
 
   const hint = document.getElementById('modeHint');
   hint.classList.toggle('show', m !== 'tree');
   hint.innerHTML = m === 'snow'
-    ? '张手 风雪更急 · 移动 改风向 · 握拳 雪停 · 双手 远近'
+    ? '☝️ 食指 在雪上写字 · 张手 风雪更急 · 握拳 停笔雪停 · 双手 远近'
     : m === 'petal'
     ? '张手 加速 · 移动 改风向 · 1/2/3/4 换花色 · 拇指 丁香 · 握拳 停'
     : m === 'firework'
@@ -1698,6 +2150,7 @@ function updateModeFX(dt, el){
     S.mat.uniforms.uTime.value = el;
     S.mat.uniforms.uGust.value = S.gust;
     S.mat.uniforms.uWind.value.set(S.wind.x, S.wind.x * .4);
+    snowGround.update(dt);
   } else if (modeFX.mode === 'petal'){
     petalScene.update(dt, el);
   } else if (modeFX.mode === 'firework'){
@@ -2552,6 +3005,17 @@ function updateModeGesture(H, n, now, lists, openAvg){
   state.rotTarget = clamp((userX - .5) * .8, -.4, .4);
 
   if (modeFX.mode === 'snow'){
+    // ☝️ 只伸食指 = 画笔：指尖映射到雪面，一笔一划地写
+    const lm = lists[0], tipLm = lm && lm[8];
+    const pointing = !!tipLm && h.ext[0] && !h.ext[1] && !h.ext[2] && !h.ext[3] && h.openness < .5;
+    const p = pointing ? snowGround.toCanvas((1 - tipLm.x) * 2 - 1, 1 - tipLm.y * 2) : null;
+    snowGround.penTo(p);
+    if (p){
+      snowScene.targetGust = .55;
+      snowScene.targetWind *= .96;
+      gestureText.textContent = '☝️ 在雪上写字';
+      return lists;
+    }
     snowScene.targetGust = h.openness < .3 ? .06 : clamp(h.openness * 1.15, 0, 1.15);
     snowScene.targetWind = (userX - .5) * 1.9;
     gestureText.textContent =
@@ -2853,6 +3317,29 @@ document.getElementById('btnSkip').onclick = () => gate.classList.add('hide');
   });
   inp.addEventListener('keyup', (e) => e.stopPropagation());
 })();
+
+/* 雪地写字输入条 */
+(function(){
+  const inp = document.getElementById('txtSnow');
+  const btn = document.getElementById('btnSnowWrite');
+  const clr = document.getElementById('btnSnowClear');
+  const snd = document.getElementById('btnSnowSound');
+  if (!inp || !btn) return;
+  const write = () => { snowGround.warmAudio(); snowGround.stampText(inp.value); inp.blur(); };
+  btn.addEventListener('click', write);
+  inp.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') write();
+  });
+  inp.addEventListener('keyup', (e) => e.stopPropagation());
+  if (clr) clr.addEventListener('click', () => { snowGround.clear(); snowGround.warmAudio(); });
+  if (snd) snd.addEventListener('click', () => {
+    const on = !snowGround.soundOnState;
+    snowGround.soundOn(on);
+    snd.textContent = on ? '🔊' : '🔇';
+    snd.style.opacity = on ? '1' : '.55';
+  });
+})();
 Array.prototype.forEach.call(document.querySelectorAll('.mcard'), (card) => {
   card.addEventListener('click', () => { setMode(card.dataset.mode); startHands(); });
 });
@@ -2860,7 +3347,7 @@ const camPill = document.querySelector('.pill');
 if (camPill) camPill.onclick = () => startHands();
 if (window.__wantCam){ gate.classList.add('hide'); startHands(); }
 
-window.__treeDebug = { state, setMode, modeFX, fwScene, snowScene, petalScene, setShape, setScatter, updateGesture, analyzeHand, applyPalette, cyclePalette, frames, showFocus, hideFocus, enterPhotoMode, exitPhotoMode, photoStep, isPhotoMode: () => photoMode, photoScale: () => photoScale, camera, world, THREE };
+window.__treeDebug = { state, setMode, modeFX, fwScene, snowScene, petalScene, snowGround, setShape, setScatter, updateGesture, analyzeHand, applyPalette, cyclePalette, frames, showFocus, hideFocus, enterPhotoMode, exitPhotoMode, photoStep, isPhotoMode: () => photoMode, photoScale: () => photoScale, camera, world, THREE };
 </script>
 </body>
 </html>
