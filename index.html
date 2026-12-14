@@ -161,6 +161,10 @@
   .cam.show{ opacity:1; transform:none; }
   .cam video,.cam canvas{ position:absolute; inset:0; width:100%; height:100%; transform:scaleX(-1); object-fit:cover; }
   .cam .tag{ position:absolute; left:8px; bottom:5px; z-index:3; font-size:9.5px; letter-spacing:.14em; color:rgba(225,240,255,.85); text-shadow:0 1px 4px #000; }
+  #trailCv{ position:fixed; inset:0; width:100%; height:100%; z-index:4; pointer-events:none; mix-blend-mode:screen; opacity:.85; }
+  .cam .fingers{ position:absolute; right:7px; bottom:5px; z-index:3; display:flex; gap:3px; }
+  .cam .fingers i{ width:5px; height:5px; border-radius:50%; background:rgba(190,214,240,.20); transition:.12s; }
+  .cam .fingers i.on{ background:#9ce8ff; box-shadow:0 0 7px rgba(156,232,255,.95); }
 
   .focus{
     position:fixed; inset:0; z-index:14; display:flex; align-items:center; justify-content:center;
@@ -462,7 +466,7 @@
   <div class="kicker">A TREE OF MEMORIES</div>
   <h1>把回忆，<br>藏进<em>一树星光</em>。</h1>
   <div class="script">Merry Christmas · 2026</div>
-  <p>手掌慢慢张开 → 星光散开；左右移动 → 转视角；握拳 → 聚回来。<br>☝️ ✌️ 🤟 🖖 比 1 / 2 / 3 / 4 根手指 → 换形状；👍 → 换配色；双手合掌 → 照片墙。</p>
+  <p>手掌慢慢张开 → 星光散开；左右移动 → 转视角；握拳 → 聚回来。<br>☝️ ✌️ 🤟 🖖 比 1 / 2 / 3 / 4 根手指 → 换形状；👍 → 换配色；双手合掌 → 照片墙；👌 → 抓一把星光，张开手就撒出去。</p>
 </header>
 
 <div class="modebar" id="modebar">
@@ -505,6 +509,7 @@
 <div class="status">
   <div class="pill" title="点一下重新申请摄像头" style="cursor:pointer"><span class="dot" id="camDot"></span><span id="camText">摄像头未开启</span></div>
   <div class="pill"><span>手势</span><span id="gestureText">等待识别</span></div>
+  <div class="pill" id="sensPill" title="点一下切换识别灵敏度" style="cursor:pointer"><span>手感</span><span id="sensText">标准</span></div>
 </div>
 
 <section class="panel">
@@ -536,10 +541,13 @@
   <input id="fileInput" type="file" accept="image/*" multiple style="display:none" />
 </div>
 
+<canvas id="trailCv"></canvas>
+
 <div class="cam" id="camBox">
   <video id="video" playsinline muted autoplay></video>
   <canvas id="camOverlay"></canvas>
   <div class="tag">HAND × 2</div>
+  <div class="fingers" id="fingerDots"><i></i><i></i><i></i><i></i><i></i></div>
 </div>
 
 <div class="toast" id="toast"></div>
@@ -588,7 +596,7 @@
     <button class="mcard" data-mode="tree">
       <div class="ico">🎄</div>
       <h3>控圣诞树</h3>
-      <p>14000 颗粒子聚成树，比手势换形状、换配色，双手合掌弹出照片墙</p>
+      <p>14000 颗粒子聚成树，比手势换形状、换配色，双手合掌弹出照片墙，比个 OK 能抓一把星光</p>
     </button>
     <button class="mcard" data-mode="snow">
       <div class="ico">❄️</div>
@@ -993,6 +1001,49 @@ const halo = (() => {
   sp.position.set(0, 0, -6);
   world.add(sp);
   return sp;
+})();
+
+/* 树周萤火：缓慢上浮的暖光尘埃，给画面一点空气感 */
+const fireflies = (() => {
+  const CN = 340;
+  const g = new THREE.BufferGeometry();
+  const pos = new Float32Array(CN * 3), sd = new Float32Array(CN * 3);
+  for (let i = 0; i < CN; i++){
+    const a = rand(0, 6.283), r = rand(2.0, 13.5);
+    pos[i*3]   = Math.cos(a) * r;
+    pos[i*3+1] = rand(-TREE.h / 2 - 1.5, TREE.h / 2 + 3);
+    pos[i*3+2] = Math.sin(a) * r * rand(.45, 1.05);
+    sd[i*3]   = rand(.10, .42);        // 上浮速度
+    sd[i*3+1] = rand(0, 6.283);        // 相位
+    sd[i*3+2] = rand(.4, 1.4);         // 横向摆幅
+  }
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const m = new THREE.PointsMaterial({
+    size: .42, map: dotTex, transparent: true, opacity: .22, depthWrite: false,
+    blending: THREE.AdditiveBlending, color: new THREE.Color('#ffeede')
+  });
+  const p = new THREE.Points(g, m);
+  p.frustumCulled = false;
+  scene.add(p);
+  return {
+    points: p,
+    setColor(c){ m.color.copy(c); },
+    update(dt, el){
+      const a = g.attributes.position.array;
+      for (let i = 0; i < CN; i++){
+        a[i*3+1] += sd[i*3] * dt * 1.15;
+        a[i*3]   += Math.sin(el * .55 + sd[i*3+1]) * dt * .38 * sd[i*3+2];
+        if (a[i*3+1] > TREE.h / 2 + 4){
+          a[i*3+1] = -TREE.h / 2 - 2;
+          const ang = rand(0, 6.283), r = rand(2.0, 13.5);
+          a[i*3] = Math.cos(ang) * r;
+          a[i*3+2] = Math.sin(ang) * r * .8;
+        }
+      }
+      g.attributes.position.needsUpdate = true;
+      m.opacity = .14 + .10 * Math.sin(el * .7);
+    }
+  };
 })();
 
 const topper = (() => {
@@ -2402,6 +2453,7 @@ function setMode(m){
   }[m] || { s: .4, t: 1.1, sp: 1 };
   post.setStrength(BL.s); post.setThreshold(BL.t); post.setSpread(BL.sp);
   halo.visible = (m === 'tree');
+  fireflies.points.visible = (m === 'tree');
   if (m === 'paint' && paintScene.ink === 0) paintScene.demo();
   if (typeof warp !== 'undefined') warp.fire();
   toast('场景 · ' + ({ tree: '圣诞树', snow: '雪', petal: '花瓣', firework: '烟花', paint: '光绘', ball: '打雪仗', aurora: '极光星河', music: '手势音乐盒', sleigh: '雪橇夜空' })[m]);
@@ -4152,7 +4204,7 @@ const sleighScene = (() => {
    ========================================================== */
 const achv = (() => {
   const GOT = new Set();
-  const TOTAL = 8;
+  const TOTAL = 9;
   let el = null, num = null;
   function mount(){
     el = document.getElementById('achvBox');
@@ -4169,6 +4221,169 @@ const achv = (() => {
     setTimeout(() => { if (el) el.classList.remove('lit'); }, 1600);
   }
   return { unlock, has(k){ return GOT.has(k); }, get size(){ return GOT.size; }, mount };
+})();
+
+/* ---------- 手掌光尾：手一动就看得见回应，比文字提示直观得多 ---------- */
+const handTrail = (() => {
+  const cv = document.getElementById('trailCv');
+  const ctx = cv.getContext('2d');
+  const pts = [[], []];
+  let W = 0, H = 0, DPR = 1;
+  function size(){
+    DPR = Math.min(devicePixelRatio || 1, 2);
+    W = innerWidth; H = innerHeight;
+    cv.width = W * DPR; cv.height = H * DPR;
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+  size();
+  addEventListener('resize', size);
+  function push(i, x, y, t){ pts[i].push({ x, y, t }); if (pts[i].length > 26) pts[i].shift(); }
+  function clear(){ pts[0].length = 0; pts[1].length = 0; ctx.clearRect(0, 0, W, H); }
+  function draw(now){
+    ctx.clearRect(0, 0, W, H);
+    for (let i = 0; i < 2; i++){
+      const arr = pts[i];
+      while (arr.length && now - arr[0].t > 620) arr.shift();
+      if (arr.length < 2) continue;
+      const col = i === 0 ? 'rgba(146,222,255,' : 'rgba(255,178,224,';
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      for (let k = 1; k < arr.length; k++){
+        const a = arr[k-1], b = arr[k];
+        const f = k / arr.length;
+        ctx.beginPath();
+        ctx.moveTo(a.x * W, a.y * H);
+        ctx.lineTo(b.x * W, b.y * H);
+        ctx.lineWidth = 1.2 + 8 * f;
+        ctx.strokeStyle = col + (.02 + .26 * f * f) + ')';
+        ctx.stroke();
+        ctx.lineWidth = .8 + 2.2 * f;
+        ctx.strokeStyle = 'rgba(255,255,255,' + (.02 + .17 * f * f) + ')';
+        ctx.stroke();
+        if (k % 2 === 0 && f > .35){                 // 沿线洒几颗小星
+          ctx.beginPath();
+          ctx.fillStyle = col + (.10 + .30 * f) + ')';
+          ctx.arc(b.x * W, b.y * H, .8 + 1.6 * f, 0, 6.2832);
+          ctx.fill();
+        }
+      }
+      const last = arr[arr.length - 1];
+      const g = ctx.createRadialGradient(last.x * W, last.y * H, 0, last.x * W, last.y * H, 34);
+      g.addColorStop(0, col + '.42)');
+      g.addColorStop(1, col + '0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(last.x * W, last.y * H, 34, 0, 6.2832); ctx.fill();
+    }
+  }
+  return { push, clear, draw };
+})();
+
+/* ---------- 🖐 掌心的星尘（捏一把星光） ---------- */
+const handOrb = (() => {
+  const CN = 120;
+  const g = new THREE.BufferGeometry();
+  const pos = new Float32Array(CN * 3);
+  const seed = new Float32Array(CN * 3);
+  for (let i = 0; i < CN; i++){
+    seed[i*3]   = rand(.16, 1);
+    seed[i*3+1] = rand(.7, 2.4) * (Math.random() < .5 ? -1 : 1);
+    seed[i*3+2] = rand(0, 6.283);
+    pos[i*3+1] = -999;
+  }
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const m = new THREE.PointsMaterial({
+    size: .62, map: dotTex, transparent: true, depthWrite: false,
+    blending: THREE.AdditiveBlending, opacity: .95, color: new THREE.Color('#ffe9f4')
+  });
+  const pts = new THREE.Points(g, m);
+  pts.frustumCulled = false;
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: dotTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: .0
+  }));
+  glow.scale.setScalar(4.4);
+  const grp = new THREE.Group();
+  grp.add(pts, glow);
+  grp.visible = false;
+  scene.add(grp);
+
+  const _v = new THREE.Vector3();
+  let on = false, power = 0;
+  function worldAt(nx, ny){
+    _v.set(nx, ny, .5).unproject(camera).sub(camera.position).normalize();
+    return camera.position.clone().addScaledVector(_v, clamp(camera.position.z * .60, 10, 26));
+  }
+  function show(nx, ny, dt, el){
+    const p = worldAt(nx, ny);
+    if (!on){ grp.position.copy(p); on = true; }
+    grp.position.lerp(p, Math.min(1, dt * 16));
+    power = Math.min(1, power + dt * 3.4);
+    grp.visible = true;
+    const a = g.attributes.position.array;
+    for (let i = 0; i < CN; i++){
+      const r = seed[i*3] * 1.05 * power;
+      const ph = seed[i*3+2] + el * seed[i*3+1];
+      a[i*3]   = Math.cos(ph) * r;
+      a[i*3+1] = Math.sin(ph * 1.27) * r * .82;
+      a[i*3+2] = Math.sin(ph * .83) * r * .70;
+    }
+    g.attributes.position.needsUpdate = true;
+    m.opacity = .95 * power;
+    m.color.copy(cB).lerp(cC, .55);
+    glow.material.color.copy(cA);
+    glow.material.opacity = .34 * power;
+    glow.scale.setScalar(3.0 + Math.sin(el * 3.0) * .3);
+  }
+  function hide(){ on = false; power = 0; grp.visible = false; }
+  return { show, hide, release: hide, get on(){ return on; } };
+})();
+
+/* 摄像头小窗里的手指指示灯：亮了就是被识别成"伸直" */
+const fingerDots = document.getElementById('fingerDots');
+function paintFingerDots(h){
+  if (!fingerDots) return;
+  const ds = fingerDots.children;
+  const v = h ? [h.thumbExt ? 1 : 0, h.ext[0] ? 1 : 0, h.ext[1] ? 1 : 0, h.ext[2] ? 1 : 0, h.ext[3] ? 1 : 0] : [0, 0, 0, 0, 0];
+  for (let i = 0; i < ds.length; i++){
+    const on = !!v[i];
+    if (ds[i].classList.contains('on') !== on) ds[i].classList.toggle('on', on);
+  }
+}
+
+/* 手感档位切换 */
+let modelLevel = 1;
+function handsOptions(){
+  return {
+    maxNumHands: 2,
+    modelComplexity: modelLevel,
+    minDetectionConfidence: SEN.det,
+    minTrackingConfidence: SEN.trk,
+    selfieMode: true
+  };
+}
+function applySens(key){
+  if (!SENS[key]) return;
+  sensKey = key; SEN = SENS[key];
+  for (const store of handFilters){
+    for (let i = 0; i < store.length; i++){
+      const f = store[i];
+      if (f && f.setParams) f.setParams(SEN.minCut, SEN.beta);
+    }
+  }
+  extVotes[0].length = 0; extVotes[1].length = 0;
+  if (hands) hands.setOptions(handsOptions());
+  const st = document.getElementById('sensText');
+  if (st) st.textContent = SEN.name;
+  const pill = document.getElementById('sensPill');
+  if (pill) pill.classList.toggle('fast', key === 'fast');
+}
+(() => {
+  const pill = document.getElementById('sensPill');
+  if (!pill) return;
+  const order = ['steady', 'normal', 'fast'];
+  pill.addEventListener('click', () => {
+    const i = order.indexOf(sensKey);
+    applySens(order[(i + 1) % order.length]);
+    toast('手感 · ' + SEN.name + (sensKey === 'fast' ? '（最跟手，手抖会多一点）' : sensKey === 'steady' ? '（最稳，切换稍慢）' : ''), 2400);
+  });
 })();
 
 let fpsAcc = 0, fpsN = 0, fpsChecks = 0;
@@ -4275,6 +4490,8 @@ function animate(){
   sp.needsUpdate = true;
   snow.material.opacity = .18 + .12 * spread;
 
+  handTrail.draw(performance.now());
+  if (fireflies.points.visible){ fireflies.update(dt, el); fireflies.setColor(cA); }
   updateModeFX(dt, el);
   warp.update(dt);
   paintScene.update(dt, el);
@@ -4640,6 +4857,7 @@ class OneEuro {
     this.x += a * (x - this.x);
     return this.x;
   }
+  setParams(minCutoff, beta){ this.minCutoff = minCutoff; this.beta = beta; }
 }
 
 const handFilters = [[], []];
@@ -4666,47 +4884,72 @@ function angleAt(a, b, c){
   return Math.acos(clamp((v1x*v2x + v1y*v2y) / (n1*n2), -1, 1)) * 180 / Math.PI;
 }
 
-/* 手指伸/屈用"迟滞开关"：伸直要超过 144°，收回要低于 137° 才改判，
-   避免指尖角度在阈值附近抖动，导致比 1 被读成 2、比 2 读成 0 */
+/* ---------- 手感档位：换阈值 / 平滑力度 / 投票帧数 ---------- */
+const SENS = {
+  steady: { name:'稳',   vote:4, need:3, on:.68, off:.52, minCut:1.4, beta:1.7, det:.58, trk:.52 },
+  normal: { name:'标准', vote:3, need:2, on:.62, off:.47, minCut:2.1, beta:2.9, det:.50, trk:.44 },
+  fast:   { name:'灵敏', vote:2, need:1, on:.55, off:.40, minCut:3.4, beta:4.6, det:.42, trk:.34 }
+};
+let sensKey = 'normal', SEN = SENS[sensKey];
+
+/* 手指伸/屈的迟滞开关：伸直要过阈值才亮，收回要掉到更低的阈值才灭 */
 const extState = [[0, 0, 0, 0], [0, 0, 0, 0]];
 function resetExtState(){
   for (const st of extState) st[0] = st[1] = st[2] = st[3] = 0;
 }
-function analyzeHand(lm, slot){
-  const wrist = lm[0], midMcp = lm[9];
-  const scale = Math.max(dist2(wrist, midMcp), 1e-6);
-  const chains = [[5, 6, 8], [9, 10, 12], [13, 14, 16], [17, 18, 20]];
-  const st = extState[Math.min(slot | 0, 1)];
-  const ext = [], open = [];
-  for (let ci = 0; ci < 4; ci++){
-    const c = chains[ci];
-    const a = angleAt(lm[c[0]], lm[c[1]], lm[c[2]]);
-    // 双判据：弯曲角度 + 指尖相对指节离手腕的距离（比"只看角度"稳得多）
-    const reach = dist2(lm[c[2]], wrist) / Math.max(dist2(lm[c[1]], wrist), 1e-6);
-    const o = clamp((a - 96) / 62, 0, 1);
-    const on = st[ci] ? (o > .60 && reach > 1.02) : (o > .74 && reach > 1.07);
-    st[ci] = on ? 1 : 0;
-    ext.push(on);
-    open.push(o);        // 0 = 蜷起，1 = 完全伸直
-  }
-  const thumbAng = angleAt(lm[2], lm[3], lm[4]);
-  const thumbOpen = clamp((thumbAng - 108) / 45, 0, 1);
-  // 手指张开幅度（拇指尖—小指尖 / 掌宽），张开手掌时明显变大
-  const palmW = Math.max(dist2(lm[5], lm[17]), 1e-6);
-  const spreadNorm = dist2(lm[4], lm[20]) / palmW;
-  const fingerOpen = open.reduce((s, v) => s + v, 0) / 4;
-  const openness = clamp(fingerOpen * .5 + thumbOpen * .12 + clamp((spreadNorm - 1.35) / .75, 0, 1) * .38, 0, 1);
-  const pinch = dist2(lm[4], lm[8]) / scale;
-  const thumbExt = thumbOpen > .55;
-  // 🤞 交叉手指：食指中指都伸直，但两指尖几乎贴在一起
-  const crossed = ext[0] && ext[1] && dist2(lm[8], lm[12]) / palmW < .38;
-  // 🤙 沙卡：只有拇指和小指伸出
-  const shaka = thumbExt && ext[3] && !ext[0] && !ext[1] && !ext[2];
-  return { ext, open, thumbOpen, thumbExt, extCount: ext.filter(Boolean).length,
-           palmX: lm[9].x, palmY: lm[9].y, pinch, scale, openness, spreadNorm, crossed, shaka };
+function d3(a, b){
+  return Math.hypot(a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0));
 }
 
-let prevPalmX = null, prevGestureAt = 0;
+/* 单根手指的"伸直程度"：三条判据加权，比只看角度抗手掌旋转得多
+   ① 指节夹角  ② 指尖是否顺着指骨方向伸出去  ③ 指尖是否比第二指节更远离手腕 */
+function fingerScore(lm, mcp, pip, tip, wrist){
+  const a = angleAt(lm[mcp], lm[pip], lm[tip]);
+  const v1x = lm[pip].x - lm[mcp].x, v1y = lm[pip].y - lm[mcp].y, v1z = (lm[pip].z || 0) - (lm[mcp].z || 0);
+  const v2x = lm[tip].x - lm[mcp].x, v2y = lm[tip].y - lm[mcp].y, v2z = (lm[tip].z || 0) - (lm[mcp].z || 0);
+  const l1 = Math.hypot(v1x, v1y, v1z) || 1e-6;
+  const proj = (v1x * v2x + v1y * v2y + v1z * v2z) / (l1 * l1);
+  const rTip = Math.hypot(lm[tip].x - wrist.x, lm[tip].y - wrist.y);
+  const rPip = Math.hypot(lm[pip].x - wrist.x, lm[pip].y - wrist.y) || 1e-6;
+  const s1 = clamp((a - 108) / 60, 0, 1);                       // 168° → 1，108° → 0
+  const s2 = clamp((proj - 1.34) / .76, 0, 1);                  // 伸直 ≈ 2.2~2.6
+  const s3 = clamp((rTip / rPip - .93) / .17, 0, 1);
+  return s1 * .40 + s2 * .42 + s3 * .18;
+}
+
+function analyzeHand(lm, slot){
+  const wrist = lm[0];
+  const scale = Math.max(d3(wrist, lm[9]), 1e-6);
+  const chains = [[5, 6, 8], [9, 10, 12], [13, 14, 16], [17, 18, 20]];
+  const st = extState[Math.min(slot | 0, 1)];
+  const score = [], ext = [], open = [];
+  for (let ci = 0; ci < 4; ci++){
+    const c = chains[ci];
+    const sc = fingerScore(lm, c[0], c[1], c[2], wrist);
+    const on = st[ci] ? sc > SEN.off : sc > SEN.on;
+    st[ci] = on ? 1 : 0;
+    score.push(sc); ext.push(on); open.push(sc);
+  }
+  const thumbAng = angleAt(lm[2], lm[3], lm[4]);
+  const thumbReach = d3(lm[4], lm[17]) / Math.max(d3(lm[3], lm[17]), 1e-6);
+  const thumbOpen = clamp(((thumbAng - 96) / 54) * .68 + clamp((thumbReach - 1.02) / .55, 0, 1) * .32, 0, 1);
+  const palmW = Math.max(d3(lm[5], lm[17]), 1e-6);
+  const spreadNorm = d3(lm[4], lm[20]) / palmW;
+  const fingerOpen = score.reduce((a, v) => a + v, 0) / 4;
+  const openness = clamp(fingerOpen * .52 + thumbOpen * .10 + clamp((spreadNorm - 1.28) / .82, 0, 1) * .38, 0, 1);
+  const pinch = d3(lm[4], lm[8]) / scale;
+  const thumbExt = thumbOpen > .5;
+  // 🤞 交叉手指：食指中指都伸直，但两指尖几乎贴在一起
+  const crossed = ext[0] && ext[1] && d3(lm[8], lm[12]) / palmW < .40;
+  // 🤙 沙卡：只有拇指和小指伸出
+  const shaka = thumbExt && ext[3] && !ext[0] && !ext[1] && !ext[2];
+  return { ext, score, open, thumbOpen, thumbExt, extCount: ext.filter(Boolean).length,
+           refTip: lm[8],
+           palmX: lm[9].x, palmY: lm[9].y, palmY0: lm[0].y, pinch, scale, openness, spreadNorm,
+           crossed, shaka };
+}
+
+let prevPalmX = null, prevGestureAt = 0, grabFrames = 0;
 let numStreak = 0, numValue = -1, numFired = 0, thumbStreak = 0, fistStreak = 0, palmStreak = 0;
 let lastShapeAt = 0, lastPaletteAt = 0, lastPalmAt = 0, lastSwipeAt = 0;
 let swipeX = null, swipeAt = 0;
@@ -4726,29 +4969,44 @@ function cyclePalette(){
   toast('配色 · ' + label);
 }
 
-/* 数手指：只看从食指开始连续伸出几根，环指/小指偶尔抖一下不会把 2 判成 0 */
-function fingerPattern(h){
-  const e = h.ext;
-  let k = 0;
-  while (k < 4 && e[k]) k++;
-  return k;
+/* 每根手指各自短窗口投票：单帧抖动不会让"比 3"塌回 0 */
+const extVotes = [[], []];
+function voteFinger(h, slot){
+  const v = extVotes[slot] || (extVotes[slot] = []);
+  const out = [];
+  for (let i = 0; i < 4; i++){
+    const b = v[i] || (v[i] = []);
+    b.push(h.ext[i] ? 1 : 0);
+    while (b.length > SEN.vote) b.shift();
+    let sum = 0;
+    for (let k = 0; k < b.length; k++) sum += b[k];
+    out.push(sum >= Math.min(SEN.need, b.length) ? 1 : 0);
+  }
+  return out;
 }
 
-/* 多帧投票：5 帧里至少 3 帧是同一个数字才认，既快又不会闪 */
-const numVotes = [[], []];
-let lastDigit = [0, 0];
+/* 数手指：1 只认食指，2 只认食指+中指，3 / 4 不挑组合（很多人比 3 时无名指会半弯） */
+function fingerPattern(h, slot){
+  const e = slot === undefined ? h.ext : voteFinger(h, slot);
+  const k = e[0] + e[1] + e[2] + e[3];
+  if (k === 0) return 0;
+  if (k === 1) return e[0] ? 1 : 0;
+  if (k === 2) return (e[0] && e[1]) ? 2 : 0;
+  return Math.min(4, k);
+}
+
+let lastDigit = [0, 0], lastDigitAt = [0, 0];
 function stableDigit(h, slot){
-  const raw = fingerPattern(h);
-  const b = numVotes[slot];
-  b.push(raw);
-  if (b.length > 5) b.shift();
-  const cnt = {};
-  for (const v of b) cnt[v] = (cnt[v] || 0) + 1;
-  let best = 0, bestN = 0;
-  for (const k in cnt){ if (+k > 0 && cnt[k] > bestN){ bestN = cnt[k]; best = +k; } }
-  const out = bestN >= 3 ? best : 0;
-  lastDigit[slot] = out;
-  return out;
+  const raw = fingerPattern(h, slot);
+  const now = performance.now();
+  if (!raw){                       // 短暂掉帧时保持上一档 260ms，避免数字闪回 0
+    if (now - lastDigitAt[slot] < 260) return lastDigit[slot];
+    lastDigit[slot] = 0;
+    return 0;
+  }
+  lastDigit[slot] = raw;
+  lastDigitAt[slot] = now;
+  return raw;
 }
 
 
@@ -4772,6 +5030,7 @@ function fireTextFirework(){
 }
 function updateModeGesture(H, n, now, lists, openAvg){
   const base = MODE_DEFS[modeFX.mode];
+  if (handOrb.on) handOrb.release();
 
   /* ✨ 光绘：双手各执一支笔，指尖就是笔尖 */
   if (modeFX.mode === 'paint'){
@@ -4985,8 +5244,11 @@ function updateModeGesture(H, n, now, lists, openAvg){
   return lists;
 }
 
+let lastGestureT = 0;
 function updateGesture(res){
   const now = performance.now();
+  const dtg = lastGestureT ? clamp((now - lastGestureT) / 1000, .008, .12) : .016;
+  lastGestureT = now;
   const raw = (res && res.multiHandLandmarks) || [];
   const t = now / 1000;
   const lists = raw.map((lm, i) => smoothHand(lm, Math.min(i, 1), t));
@@ -4995,16 +5257,23 @@ function updateGesture(res){
   if (!n){
     prevPalmX = null; swipeX = null;
     handFilters[0].length = 0; handFilters[1].length = 0;
-    resetExtState(); numVotes[0].length = 0; numVotes[1].length = 0;
-    lastDigit[0] = lastDigit[1] = 0; fxNum = 0; numFired = 0; heartStreak = 0;
+    resetExtState();
+    extVotes[0].length = 0; extVotes[1].length = 0;
+    lastDigit[0] = lastDigit[1] = 0; lastDigitAt[0] = lastDigitAt[1] = 0;
+    fxNum = 0; numFired = 0; heartStreak = 0; grabFrames = 0;
+    handOrb.hide(); paintFingerDots(null); handTrail.clear();
     numStreak = thumbStreak = fistStreak = palmStreak = 0;
     gestureName = 'none';
     gestureText.textContent = '未检测到手';
     return lists;
   }
-  const H = lists.map(analyzeHand);
+  const H = lists.map((lm, i) => analyzeHand(lm, i));
   const openAvg = H.reduce((s, h) => s + h.openness, 0) / n;
   state.autoSpin = false;
+  paintFingerDots(H[0]);
+  for (let i = 0; i < n && i < 2; i++){
+    handTrail.push(i, 1 - H[i].palmX, H[i].palmY, t * 1000);
+  }
 
   if (modeFX.mode !== 'tree') return updateModeGesture(H, n, now, lists, openAvg);
 
@@ -5071,6 +5340,28 @@ function updateGesture(res){
   const userX = 1 - px;
   state.rotTarget = clamp((userX - .5) * 3.4, -1.6, 1.6);
   state.scatterTarget = smoothstep(.56, .88, h.openness);
+
+  /* 🖐 捏一把星光：拇指食指相触、其余三指收着 → 掌心攒一团星尘，张开撒出去 */
+  // 👌 OK 手势：拇指食指圈成环、另外三根伸直 —— 跟握拳/数手指都不会撞
+  const pinching = h.pinch < .34 && h.ext[1] && h.ext[2] && h.ext[3];
+  if (pinching && !photoMode){
+    grabFrames++;
+    if (grabFrames >= 4){
+      handOrb.show((1 - h.palmX) * 2 - 1, 1 - h.palmY * 2, dtg, t);
+      if (grabFrames > 9) achv.unlock('grab', '掌心攥住一把星光');
+      gestureName = 'pinch';
+      gestureText.textContent = grabFrames > 9 ? '👌 攥着星光 · 张开撒出去' : '👌 攥住…';
+      return lists;
+    }
+  } else if (grabFrames > 0){
+    grabFrames = 0;
+  }
+  if (handOrb.on){
+    handOrb.release();
+    grabFrames = 0;
+    vel.scatter += 9;
+    toast('✨ 撒出去', 1200);
+  }
 
   const num = stableDigit(h, 0);
   if (num > 0){
@@ -5152,8 +5443,13 @@ async function startHands(){
     return;
   }
   try{
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false
+        const stream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: 'user',
+        width:  { ideal: 1280, min: 640 },
+        height: { ideal: 720, min: 480 },
+        frameRate: { ideal: 30, max: 60 }
+      }, audio: false
     });
     video.srcObject = stream;
     await video.play().catch(() => {});
@@ -5162,25 +5458,39 @@ async function startHands(){
     camDot.classList.remove('off');
 
     hands = new window.Hands({ locateFile: (f) => MP_BASE + '/' + f });
-    hands.setOptions({
-      maxNumHands: 2,
-      modelComplexity: 0,
-      minDetectionConfidence: .6,
-      minTrackingConfidence: .55
-    });
+    modelLevel = 1;                    // 先用精修模型：指节位置更准，数手指才稳
+    hands.setOptions(handsOptions());
     hands.onResults((res) => {
       gotResult = true;
       const smooth = updateGesture(res);
       drawOverlay(smooth);
     });
 
+    // 只在画面真的换帧时才做推理，省下来的算力换成更高的识别频率
+    let lastFrame = -1, costLog = [], adapted = false;
     const loop = async () => {
       if (hands && !handBusy && video.readyState >= 2){
-        handBusy = true;
-        try{ await hands.send({ image: video }); }catch(e){ /* 丢帧 */ }
-        handBusy = false;
+        if (video.currentTime !== lastFrame){
+          lastFrame = video.currentTime;
+          handBusy = true;
+          const t0 = performance.now();
+          try{ await hands.send({ image: video }); }catch(e){ /* 丢帧 */ }
+          handBusy = false;
+          costLog.push(performance.now() - t0);
+          if (costLog.length > 24){
+            costLog.shift();
+            if (!adapted){
+              const med = costLog.slice().sort((a, b) => a - b)[12];
+              if (med > 52 && modelLevel === 1){
+                adapted = true;
+                modelLevel = 0;                 // 机器吃力就退回轻量模型，保住手感
+                hands.setOptions(handsOptions());
+              }
+            }
+          }
+        }
       }
-      setTimeout(loop, 12);
+      setTimeout(loop, 4);
     };
     loop();
     setTimeout(() => {
@@ -5287,7 +5597,7 @@ if (window.__wantCam){ gate.classList.add('hide'); startHands(); }
 
 window.__treeReady = true;
 (function(){ const be = document.getElementById('bootErr'); if (be) be.classList.remove('show'); })();
-window.__treeDebug = { state, setMode, modeFX, fwScene, snowScene, petalScene, snowGround, post, warp, paintScene, ballScene, auroraScene, musicScene, sleighScene, achv, setShape, setScatter, updateGesture, analyzeHand, applyPalette, cyclePalette, frames, showFocus, hideFocus, enterPhotoMode, exitPhotoMode, photoStep, isPhotoMode: () => photoMode, photoScale: () => photoScale, camera, world, THREE };
+window.__treeDebug = { state, setMode, modeFX, handOrb, handTrail, fireflies, applySens, get sens(){ return sensKey; }, fwScene, snowScene, petalScene, snowGround, post, warp, paintScene, ballScene, auroraScene, musicScene, sleighScene, achv, setShape, setScatter, updateGesture, analyzeHand, applyPalette, cyclePalette, frames, showFocus, hideFocus, enterPhotoMode, exitPhotoMode, photoStep, isPhotoMode: () => photoMode, photoScale: () => photoScale, camera, world, THREE };
 </script>
 </body>
 </html>
